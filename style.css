@@ -1,6 +1,6 @@
 :root{
   --bg:#03060a; --ink:#d9f3f6; --dim:#61777d; --faint:#1d2a2f; --line:rgba(120,220,235,.12);
-  --c:#5ee6f0; --warn:#ff9f3a; --red:#ff6a6a;
+  --c:#ff7a45; --warn:#ff9f3a; --red:#ff6a6a;
   --mono:'JetBrains Mono',ui-monospace,monospace; --hud:'Chakra Petch',system-ui,sans-serif; --big:'Michroma','Chakra Petch',sans-serif;
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
 }

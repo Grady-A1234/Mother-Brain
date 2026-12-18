@@ -2,12 +2,12 @@ import * as THREE from './vendor/three.module.js';
 
 /* ---------- AGENTS (no personal data lives in this file) ---------- */
 const AGENTS = [
-  { key:'mother',   code:'MB', name:'MOTHER BRAIN',       color:'#5ee6f0', id:'agent_2001ma3pvz22ep0by6906ejjgqth' },
+  { key:'mother',   code:'CB', name:'CLAUDE BRAIN',       color:'#ff7a45', id:'agent_2001ma3pvz22ep0by6906ejjgqth' },
   { key:'soccer',   code:'SR', name:'SOCCER RECRUITER',   color:'#3dffa8', id:'agent_0601ma3pw14ef2dsq7z4cx1m684j' },
   { key:'baseball', code:'BR', name:'BASEBALL RECRUITER', color:'#ff5a5a', id:'agent_8201ma3pw2wnefw9frebfmvpt9wv' },
   { key:'college',  code:'CW', name:'COLLEGE WATCH',      color:'#4f9dff', id:'agent_6001ma3pw5yjeqdb5zbmw7hbqg2m' },
   { key:'deadline', code:'DK', name:'DEADLINE KEEPER',    color:'#ffd23f', id:'agent_9101ma3qdxpeeerbezef4mbxjpba' },
-  { key:'scholar',  code:'SH', name:'SCHOLARSHIP HUNTER', color:'#ff9f3a', id:'agent_8501ma3qdzhcew9ve48cv8h8m6h1' },
+  { key:'scholar',  code:'SH', name:'SCHOLARSHIP HUNTER', color:'#5ee6f0', id:'agent_8501ma3qdzhcew9ve48cv8h8m6h1' },
   { key:'cost',     code:'CR', name:'COST RANKER',        color:'#c9a6ff', id:'agent_3701ma3qe76cf1frdd5pnbgjxcw3' },
   { key:'career',   code:'CS', name:'CAREER SCOUT',       color:'#e0b07a', id:'agent_8101ma3qe1cjf2fv3f5rjd1f2g3g' },
   { key:'research', code:'RA', name:'RESEARCH AGENT',     color:'#ff4f8b', id:'agent_9201ma3qed1hfxwtbse2jw9thw6w' },
@@ -117,7 +117,7 @@ async function switchTo(k, ctx, autoConnect){
   await sleep(350);
   switching = false; setState('READY');
   if (wasLive){
-    const note = `Handoff inside the Mother Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Background only. After your greeting, stop and wait for the user to talk. Do not list tasks or ask a big question.';
+    const note = `Handoff inside the Claude Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Background only. After your greeting, stop and wait for the user to talk. Do not list tasks or ask a big question.';
     connect(note);
   }
 }

@@ -1,4 +1,4 @@
-# Mother Brain
+# Claude Brain
 
 A voice HUD for talking to a team of ElevenLabs voice agents from an iPhone Home Screen.
 
