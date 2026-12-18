@@ -2,103 +2,59 @@ import * as THREE from './vendor/three.module.js';
 
 /* ---------- AGENTS (no personal data lives in this file) ---------- */
 const AGENTS = [
-  { key:'mother',   code:'MB', name:'MOTHER BRAIN',       role:'COMMAND CORE',      color:'#5ee6f0', id:'agent_2001ma3pvz22ep0by6906ejjgqth' },
-  { key:'soccer',   code:'SR', name:'SOCCER RECRUITER',   role:'COACH CHANNEL · FC', color:'#3dffa8', id:'agent_0601ma3pw14ef2dsq7z4cx1m684j' },
-  { key:'baseball', code:'BR', name:'BASEBALL RECRUITER', role:'COACH CHANNEL · BB', color:'#ff5a5a', id:'agent_8201ma3pw2wnefw9frebfmvpt9wv' },
-  { key:'college',  code:'CW', name:'COLLEGE WATCH',      role:'CAMPUS INTEL',      color:'#4f9dff', id:'agent_6001ma3pw5yjeqdb5zbmw7hbqg2m' },
-  { key:'deadline', code:'DK', name:'DEADLINE KEEPER',    role:'TIMELINE OPS',      color:'#ffd23f', id:'agent_9101ma3qdxpeeerbezef4mbxjpba' },
-  { key:'scholar',  code:'SH', name:'SCHOLARSHIP HUNTER', role:'MERIT SWEEP',       color:'#ff9f3a', id:'agent_8501ma3qdzhcew9ve48cv8h8m6h1' },
-  { key:'cost',     code:'CR', name:'COST RANKER',        role:'NET PRICE MATRIX',  color:'#c9a6ff', id:'agent_3701ma3qe76cf1frdd5pnbgjxcw3' },
-  { key:'career',   code:'CS', name:'CAREER SCOUT',       role:'CO-OP · SALARY',    color:'#e0b07a', id:'agent_8101ma3qe1cjf2fv3f5rjd1f2g3g' },
-  { key:'research', code:'RA', name:'RESEARCH AGENT',     role:'DEEP QUERY',        color:'#ff4f8b', id:'agent_9201ma3qed1hfxwtbse2jw9thw6w' },
+  { key:'mother',   code:'MB', name:'MOTHER BRAIN',       color:'#5ee6f0', id:'agent_2001ma3pvz22ep0by6906ejjgqth' },
+  { key:'soccer',   code:'SR', name:'SOCCER RECRUITER',   color:'#3dffa8', id:'agent_0601ma3pw14ef2dsq7z4cx1m684j' },
+  { key:'baseball', code:'BR', name:'BASEBALL RECRUITER', color:'#ff5a5a', id:'agent_8201ma3pw2wnefw9frebfmvpt9wv' },
+  { key:'college',  code:'CW', name:'COLLEGE WATCH',      color:'#4f9dff', id:'agent_6001ma3pw5yjeqdb5zbmw7hbqg2m' },
+  { key:'deadline', code:'DK', name:'DEADLINE KEEPER',    color:'#ffd23f', id:'agent_9101ma3qdxpeeerbezef4mbxjpba' },
+  { key:'scholar',  code:'SH', name:'SCHOLARSHIP HUNTER', color:'#ff9f3a', id:'agent_8501ma3qdzhcew9ve48cv8h8m6h1' },
+  { key:'cost',     code:'CR', name:'COST RANKER',        color:'#c9a6ff', id:'agent_3701ma3qe76cf1frdd5pnbgjxcw3' },
+  { key:'career',   code:'CS', name:'CAREER SCOUT',       color:'#e0b07a', id:'agent_8101ma3qe1cjf2fv3f5rjd1f2g3g' },
+  { key:'research', code:'RA', name:'RESEARCH AGENT',     color:'#ff4f8b', id:'agent_9201ma3qed1hfxwtbse2jw9thw6w' },
 ];
 const byKey = k => AGENTS.find(a => a.key === k) || AGENTS[0];
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const lerp = (a,b,t) => a + (b-a)*t;
-
-let active = AGENTS[0];
-let conv = null, connecting = false, switching = false, sessionStart = 0, mode = 'listening';
-let inVol = 0, outVol = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
 
+let active = AGENTS[0];
+let conv = null, connecting = false, switching = false, mode = 'listening';
+let inVol = 0, outVol = 0;
+
 /* ---------- CLOCK ---------- */
-function tick(){
-  const d = new Date();
-  $('hh').textContent = String(d.getHours()).padStart(2,'0');
-  $('mm').textContent = String(d.getMinutes()).padStart(2,'0');
-  $('ss').textContent = String(d.getSeconds()).padStart(2,'0');
-  $('date').textContent = d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'2-digit'}).toUpperCase().replace(',', ' ·');
-  if (conv && sessionStart){ const s = Math.floor((Date.now()-sessionStart)/1000); $('sessT').textContent = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; }
-}
-setInterval(tick, 1000); tick();
+function tick(){ const d = new Date(); $('hh').textContent = String(d.getHours()).padStart(2,'0'); $('mm').textContent = String(d.getMinutes()).padStart(2,'0'); }
+setInterval(tick, 5000); tick();
 
-/* ---------- AGENT GRID ---------- */
-function buildGrid(){
-  const g = $('grid'); g.innerHTML = '';
-  AGENTS.forEach((a,i) => {
-    const b = document.createElement('button');
-    b.className = 'agent' + (a === active ? ' on' : '');
-    b.style.setProperty('--ac', a.color);
-    const n = document.createElement('span'); n.className='n'; n.textContent = String(i+1).padStart(2,'0');
-    const c = document.createElement('div'); c.className='code'; c.textContent = a.code;
-    const nm = document.createElement('div'); nm.className='nm'; nm.textContent = a.name;
-    const led = document.createElement('i'); led.className='led';
-    b.append(n,c,nm,led);
-    b.onclick = () => { primeMic(); if (a !== active) switchTo(a.key, '', true); else if (!conv) connect(); };
-    g.appendChild(b);
-  });
-  $('gridMeta').textContent = `09 ONLINE · ${conv ? 1 : 0} ACTIVE`;
-}
-
+/* ---------- UI STATE ---------- */
 function setTheme(a){
   document.documentElement.style.setProperty('--c', a.color);
-  $('idName').textContent = a.name;
-  $('idRole').textContent = a.role;
-  $('idTag').textContent = `ACTIVE AGENT · ${String(AGENTS.indexOf(a)+1).padStart(2,'0')} / 09`;
-  $('afCode').textContent = a.code; $('afName').textContent = a.name;
-  buildGrid();
+  const n = $('idName'); n.textContent = a.name; n.classList.remove('swap'); void n.offsetWidth; n.classList.add('swap');
+  $('afName').textContent = a.name;
 }
-
-function setState(txt, core){
+function setState(txt){
   $('idState').textContent = txt;
-  if (core){ $('sCore').textContent = core; }
-  $('dCore').className = 'dot' + (conv ? ' on' : connecting ? ' warn' : '');
-  $('dVox').className = 'dot' + (conv ? ' on' : '');
-  $('sVox').textContent = conv ? (mode === 'speaking' ? 'TRANSMIT' : 'LISTENING') : 'STANDBY';
-  $('voxMeta').textContent = conv ? 'VOX.LIVE' : 'VOX.STANDBY';
+  $('dot').className = 'dot' + (conv ? ' on' : connecting ? ' warn' : '');
+  $('sVox').textContent = conv ? (mode === 'speaking' ? 'SPEAKING' : 'LISTENING') : connecting ? 'LINKING' : 'STANDBY';
   const e = $('engage'); e.classList.toggle('live', !!conv); e.classList.toggle('busy', connecting || switching);
-  $('engageTxt').textContent = conv ? 'DISCONNECT' : connecting ? 'LINKING…' : 'ENGAGE';
+  $('engageTxt').textContent = conv ? 'END CALL' : connecting ? 'CONNECTING…' : 'TAP TO TALK';
 }
-
 function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('on'),3200); }
 
 /* ---------- TRANSCRIPT ---------- */
-let lines = 0;
 function addLine(who, text, me){
+  const ul = $('transcript'); const e = ul.querySelector('.empty'); if (e) e.remove();
   const li = document.createElement('li'); if (me) li.className='me';
-  const s = document.createElement('span'); s.textContent = who;
+  const s = document.createElement('span'); s.textContent = who; if (!me) s.style.color = active.color;
   const t = document.createElement('div'); t.textContent = text;
-  li.append(s,t); const ul=$('transcript'); ul.appendChild(li); ul.scrollTop = ul.scrollHeight;
-  lines++; $('trMeta').textContent = `${lines} LINES`;
-}
-function caption(who, text){
-  const c = $('caption'); c.innerHTML='';
-  const w = document.createElement('span'); w.className='who'; w.textContent = who;
-  const t = document.createElement('span'); c.append(w,t);
-  let i=0; clearInterval(caption._t);
-  caption._t = setInterval(()=>{ i+=2; t.textContent = text.slice(0,i); if(i>=text.length) clearInterval(caption._t); }, 16);
-}
-function addScan(text, payload){
-  const ul=$('scan'); const m = ul.querySelector('.muted'); if (m) m.remove();
-  const li=document.createElement('li'); li.textContent = text;
-  if (payload){ const b=document.createElement('button'); b.textContent='OPEN ›'; b.onclick=()=>showVisual(payload); li.appendChild(b); }
-  ul.prepend(li); while (ul.children.length>6) ul.lastChild.remove();
+  li.append(s,t); ul.appendChild(li); ul.scrollTop = ul.scrollHeight;
+  while (ul.children.length > 60) ul.firstChild.remove();
 }
 
 /* ---------- VOICE SESSION ---------- */
-// Keep one mic stream open for the whole visit: no repeat permission prompts,
-// and iOS keeps allowing audio when agents hand off without a fresh tap.
+// One mic stream stays open for the visit: no repeat prompts, and iOS keeps
+// allowing audio when agents hand off without a fresh tap.
 let keepAlive = null;
 function primeMic(){
   if (keepAlive || !navigator.mediaDevices) return Promise.resolve();
@@ -106,269 +62,234 @@ function primeMic(){
 }
 async function connect(handoff){
   if (conv || connecting) return;
-  await primeMic();
   if (!window.ElevenLabsClient){ toast('VOICE ENGINE FAILED TO LOAD'); return; }
-  connecting = true; setState('LINKING TO ' + active.name, 'LINKING');
+  await primeMic();
+  connecting = true; setState('CONNECTING');
   const agent = active;
   try{
     const c = await window.ElevenLabsClient.Conversation.startSession({
       agentId: agent.id,
       clientTools: {
         switch_agent: async ({ agent: k, context }) => { queueSwitch(k, context || ''); return 'Switching now.'; },
-        show_visual: async (p) => { showVisual(p); addScan(`${(p.title||'VISUAL').toUpperCase()} · ${(p.parts||[]).length} LAYERS`, p); return 'Shown on screen.'; },
+        show_visual: async (p) => { showVisual(p); return 'Shown on screen.'; },
       },
-      onConnect: () => { sessionStart = Date.now(); },
-      onDisconnect: () => { if (conv === c){ conv = null; sessionStart = 0; setState('TAP THE CORE TO TALK','IDLE'); buildGrid(); } },
+      onDisconnect: () => { if (conv === c){ conv = null; setState('READY'); } },
       onError: (m) => { toast(String(m||'VOICE ERROR').toUpperCase().slice(0,80)); },
-      onModeChange: ({ mode: m }) => { mode = m; setState(m === 'speaking' ? `${agent.name.split(' ')[0]} IS SPEAKING` : 'LISTENING · GO AHEAD', m === 'speaking' ? 'TRANSMIT' : 'ACTIVE'); },
-      onMessage: ({ message, source, role }) => {
-        const isMe = (role || source) === 'user';
-        addLine(isMe ? 'YOU' : agent.code, message, isMe);
-        caption(isMe ? 'YOU' : agent.name, message);
-      },
-      onAgentToolRequest: (r) => { if (r && r.tool_name === 'web_lookup') addScan('WEB LOOKUP · SEARCHING…'); },
+      onModeChange: ({ mode: m }) => { mode = m; setState(m === 'speaking' ? 'SPEAKING' : 'LISTENING'); },
+      onMessage: ({ message, source, role }) => { const me = (role || source) === 'user'; addLine(me ? 'YOU' : agent.code, message, me); },
     });
     conv = c; connecting = false;
     if (handoff) { try { c.sendContextualUpdate(handoff); } catch(e){} }
-    setState('LISTENING · GO AHEAD', 'ACTIVE'); buildGrid();
+    setState('LISTENING');
   }catch(e){
     connecting = false; conv = null;
     const msg = String(e && (e.message||e)).toLowerCase();
     toast(msg.includes('permission') || msg.includes('notallowed') ? 'ALLOW THE MICROPHONE TO TALK' : 'COULD NOT CONNECT · TRY AGAIN');
-    setState('TAP THE CORE TO TALK','IDLE');
+    setState('READY');
   }
 }
 async function disconnect(){
-  const c = conv; conv = null; sessionStart = 0;
+  const c = conv; conv = null;
   if (c) { try { await c.endSession(); } catch(e){} }
-  setState('TAP THE CORE TO TALK','IDLE'); buildGrid();
+  setState('READY');
 }
-$('engage').onclick = () => { if (conv) { disconnect(); } else { primeMic(); connect(); } };
-$('core').onclick = () => { if (!conv && !connecting) { primeMic(); connect(); } };
+$('engage').onclick = () => { if (conv) disconnect(); else { primeMic(); connect(); } };
 
 let pendingSwitch = null;
-function queueSwitch(k, ctx){
-  pendingSwitch = { k, ctx, at: performance.now() };
-}
-// Let the current agent finish its "bringing in X" line before the handoff.
+function queueSwitch(k, ctx){ pendingSwitch = { k, ctx, at: performance.now() }; }
+// let the current agent finish its "bringing in X" line first
 setInterval(() => {
   if (!pendingSwitch || switching) return;
   const waited = performance.now() - pendingSwitch.at;
-  if ((mode !== 'speaking' && waited > 700) || waited > 4500){
-    const { k, ctx } = pendingSwitch; pendingSwitch = null; switchTo(k, ctx, true);
-  }
+  if ((mode !== 'speaking' && waited > 700) || waited > 4500){ const { k, ctx } = pendingSwitch; pendingSwitch = null; switchTo(k, ctx, true); }
 }, 150);
 
 async function switchTo(k, ctx, autoConnect){
   const next = byKey(k); if (switching || next === active) return;
-  switching = true; setState('REROUTING…','SWITCH');
+  switching = true; setState('BRINGING IN ' + next.name);
   const from = active; const wasLive = !!conv || autoConnect;
-  core.collapse();                          // implode current agent
   if (conv) disconnect();
-  await sleep(650);
-  active = next; setTheme(next); core.setColor(next.color);
+  await orb.summon(next);                     // small orb flies in, main orb dissolves
+  active = next; setTheme(next);
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
   const af = $('agentFlash'); af.classList.remove('go'); void af.offsetWidth; af.classList.add('go');
-  $('idName').classList.remove('glitch'); void $('idName').offsetWidth; $('idName').classList.add('glitch');
-  core.burst();                             // new agent blows up into view
-  if (navigator.vibrate) navigator.vibrate([18,40,18]);
+  orb.ignite(next);                           // new orb blooms and glows
+  if (navigator.vibrate) navigator.vibrate([16,40,16]);
   await sleep(900);
-  switching = false; setState('TAP THE CORE TO TALK','IDLE');
+  switching = false; setState('READY');
   if (wasLive){
     const note = `Handoff inside the Mother Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Pick up right away in one or two sentences.';
     connect(note);
   }
 }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/* ---------- CORE: 3D particle constellation ---------- */
-const core = (() => {
+/* ---------- THE ORB ---------- */
+const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+  vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+  return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}`;
+
+const orb = (() => {
   const canvas = $('gl');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias:false, alpha:true, powerPreference:'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true, powerPreference:'high-performance' });
   renderer.setPixelRatio(DPR);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-  camera.position.set(0,0,6.2);
-  const root = new THREE.Group(); scene.add(root);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100); camera.position.set(0, 0, 6.6);
+  const glowTex = radialTex();
 
-  const N = 2200, R = 1.55;
-  const pos = new Float32Array(N*3), seed = new Float32Array(N*4);
-  const rnd = mulberry(7);
-  // clusters give the "constellation" look: dense core, filaments, outer shell
-  const hubs = Array.from({length:26}, () => randDir(rnd).multiplyScalar(R*(0.25+rnd()*0.75)));
-  for (let i=0;i<N;i++){
-    let p;
-    const r = rnd();
-    if (r < 0.42){ const h = hubs[(rnd()*hubs.length)|0]; p = h.clone().add(randDir(rnd).multiplyScalar(Math.pow(rnd(),1.6)*0.42)); }
-    else if (r < 0.80){ p = randDir(rnd).multiplyScalar(R*Math.pow(rnd(),0.55)); }
-    else { p = randDir(rnd).multiplyScalar(R*(0.92+rnd()*0.12)); }
-    if (p.length() > R*1.05) p.setLength(R*1.05);
-    pos.set([p.x,p.y,p.z], i*3);
-    const big = rnd() < 0.07;
-    seed.set([rnd(), big ? 2.4+rnd()*2.2 : 0.6+rnd()*1.1, rnd(), rnd()], i*4);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
-  geo.setAttribute('seed', new THREE.BufferAttribute(seed,4));
-  const U = {
-    uTime:{value:0}, uColor:{value:new THREE.Color('#5ee6f0')}, uAmp:{value:0}, uScale:{value:1},
-    uCollapse:{value:0}, uBurst:{value:0}, uPR:{value:DPR}, uSize:{value:1}
-  };
-  const mat = new THREE.ShaderMaterial({
+  const U = { uTime:{value:0}, uAmp:{value:0}, uColor:{value:new THREE.Color(active.color)}, uScale:{value:1}, uFade:{value:1} };
+
+  // 1. liquid glass sphere: flowing noise inside, soft fresnel rim
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 64), new THREE.ShaderMaterial({
     uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-    vertexShader:`
-      attribute vec4 seed; uniform float uTime,uAmp,uScale,uCollapse,uBurst,uPR,uSize;
-      varying float vA; varying float vCore;
+    vertexShader: NOISE + `
+      uniform float uTime,uAmp,uScale; varying vec3 vN; varying vec3 vV; varying vec3 vP; varying float vD;
       void main(){
         vec3 p = position;
-        float r = length(p);
-        float n = sin(uTime*0.9 + seed.x*40.0) * 0.5 + 0.5;
-        p *= 1.0 + uAmp*(0.10 + 0.22*seed.z)*n;                       // voice breathing
-        p += normalize(p+1e-4) * sin(uTime*2.0 + r*6.0 + seed.w*6.28)*0.015*(1.0+uAmp*4.0);
-        p *= mix(1.0, 0.02, uCollapse);                                // implode
-        p *= 1.0 + uBurst*(0.9 + 1.6*seed.z);                          // explode outward
-        p *= uScale;
+        float d = snoise(p*1.4 + vec3(0.0,0.0,uTime*0.35)) * (0.035 + uAmp*0.16) + snoise(p*3.2 - uTime*0.6)*uAmp*0.05;
+        p += normal * d; p *= uScale; vD = d;
         vec4 mv = modelViewMatrix * vec4(p,1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vP = position;
         gl_Position = projectionMatrix * mv;
-        float tw = 0.65 + 0.35*sin(uTime*3.0 + seed.x*80.0);
-        gl_PointSize = seed.y * uSize * (1.0 + uAmp*0.8) * tw * uPR * (5.2 / -mv.z) * 3.2;
-        vCore = 1.0 - smoothstep(0.0, 1.2, r);
-        vA = (0.35 + 0.65*tw) * (1.0 - uBurst*0.55) * (1.0 - uCollapse*0.3);
       }`,
-    fragmentShader:`
-      uniform vec3 uColor; varying float vA; varying float vCore;
+    fragmentShader: NOISE + `
+      uniform float uTime,uAmp,uFade; uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec3 vP; varying float vD;
       void main(){
-        vec2 c = gl_PointCoord - 0.5; float d = length(c);
-        float a = smoothstep(0.5, 0.0, d); a = pow(a, 1.7);
-        float hot = smoothstep(0.18, 0.0, d);
-        vec3 col = mix(uColor, vec3(1.0), clamp(hot*0.8 + vCore*0.55, 0.0, 1.0));
-        gl_FragColor = vec4(col, a * vA);
+        float f = 1.0 - max(dot(vN, vV), 0.0);
+        float rim = pow(f, 2.6);
+        float flow = snoise(vP*2.0 + vec3(uTime*0.25, -uTime*0.18, uTime*0.1))*0.5+0.5;
+        float veins = smoothstep(0.55, 0.95, snoise(vP*4.5 + uTime*0.3)*0.5+0.5);
+        vec3 deep = uColor*0.22;
+        vec3 col = mix(deep, uColor, flow*0.7 + rim*0.6);
+        col += vec3(1.0) * (rim*rim*0.55 + veins*0.18*(0.6+uAmp));
+        float a = (0.16 + flow*0.18 + rim*0.85 + veins*0.12) * uFade;
+        gl_FragColor = vec4(col, a);
       }`
-  });
-  const pts = new THREE.Points(geo, mat); root.add(pts);
+  }));
+  scene.add(shell);
 
-  // filaments: connect near neighbours
-  const lp = [];
-  for (let i=0;i<N;i+=3){
-    const ax=pos[i*3], ay=pos[i*3+1], az=pos[i*3+2]; let links=0;
-    for (let j=i+1;j<Math.min(N,i+180) && links<2;j++){
-      const dx=pos[j*3]-ax, dy=pos[j*3+1]-ay, dz=pos[j*3+2]-az;
-      if (dx*dx+dy*dy+dz*dz < 0.05){ lp.push(ax,ay,az,pos[j*3],pos[j*3+1],pos[j*3+2]); links++; }
-    }
+  // 2. hot inner core
+  const core = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:.55, blending:THREE.AdditiveBlending, depthWrite:false }));
+  core.scale.set(1.3,1.3,1); scene.add(core);
+  // 3. wide soft bloom
+  const bloom = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:active.color, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false }));
+  bloom.scale.set(4.6,4.6,1); scene.add(bloom);
+
+  // 4. drifting dust inside the orb
+  const DN = 700, dp = new Float32Array(DN*3), ds = new Float32Array(DN);
+  for (let i=0;i<DN;i++){ const v = randDir(Math.random).multiplyScalar(0.92*Math.cbrt(Math.random())); dp.set([v.x,v.y,v.z], i*3); ds[i] = Math.random(); }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp,3)); dg.setAttribute('seed', new THREE.BufferAttribute(ds,1));
+  const dust = new THREE.Points(dg, new THREE.ShaderMaterial({
+    uniforms:U, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    vertexShader:`uniform float uTime,uAmp,uScale; attribute float seed; varying float vA;
+      void main(){ vec3 p = position; float a = uTime*(0.15+seed*0.25); p.xz = mat2(cos(a),-sin(a),sin(a),cos(a))*p.xz; p *= uScale*(1.0+uAmp*0.12);
+        vec4 mv = modelViewMatrix*vec4(p,1.0); gl_Position = projectionMatrix*mv;
+        float tw = 0.5+0.5*sin(uTime*2.0+seed*60.0); vA = tw; gl_PointSize = (1.0+seed*1.8)*(1.0+uAmp)*${DPR.toFixed(1)}*(7.0/-mv.z); }`,
+    fragmentShader:`uniform vec3 uColor; uniform float uFade; varying float vA;
+      void main(){ float d = length(gl_PointCoord-0.5); float a = smoothstep(0.5,0.0,d); gl_FragColor = vec4(mix(uColor,vec3(1.0),0.5), a*vA*0.45*uFade); }`
+  }));
+  scene.add(dust);
+
+  // 5. small agent orbs in orbit, with fading light trails
+  const TRAIL = 40;
+  let orbiters = [];
+  function buildOrbiters(){
+    orbiters.forEach(o => { scene.remove(o.group); });
+    orbiters = AGENTS.filter(a => a !== active).map((a, i, arr) => {
+      const group = new THREE.Group();
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:a.color, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false }));
+      glow.scale.set(.42,.42,1);
+      const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:.95, blending:THREE.AdditiveBlending, depthWrite:false }));
+      dot.scale.set(.12,.12,1);
+      const tp = new Float32Array(TRAIL*3), tc = new Float32Array(TRAIL*3);
+      const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp,3)); tg.setAttribute('color', new THREE.BufferAttribute(tc,3));
+      const trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors:true, transparent:true, opacity:.7, blending:THREE.AdditiveBlending, depthWrite:false }));
+      scene.add(trail);
+      const head = new THREE.Group(); head.add(glow, dot); group.add(head); group.add(trail); scene.add(group);
+      const r = 1.65 + (i % 3) * 0.28 + Math.random()*0.1;
+      const tilt = new THREE.Euler((Math.random()-.5)*1.3, (Math.random()-.5)*1.3, (i/arr.length)*Math.PI);
+      return { agent:a, group, head, glow, trail, tp, tc, r, tilt, speed:(0.22 + Math.random()*0.18) * (i%2 ? 1 : -1), phase:i/arr.length*Math.PI*2, hist:[], scr:{x:0,y:0}, pull:0 };
+    });
   }
-  const lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.Float32BufferAttribute(lp,3));
-  const lmat = new THREE.LineBasicMaterial({ color:'#5ee6f0', transparent:true, opacity:.16, blending:THREE.AdditiveBlending, depthWrite:false });
-  const lines = new THREE.LineSegments(lgeo, lmat); root.add(lines);
+  buildOrbiters();
 
-  // inner glow + shockwave
-  const glowTex = radialTex();
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:'#5ee6f0', transparent:true, opacity:.55, blending:THREE.AdditiveBlending, depthWrite:false }));
-  glow.scale.set(2.6,2.6,1); scene.add(glow);
-  const shock = new THREE.Mesh(new THREE.RingGeometry(0.992,1.0,160), new THREE.MeshBasicMaterial({ color:'#ffffff', transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
-  scene.add(shock);
+  const v = new THREE.Vector3(), q = new THREE.Quaternion();
+  let summoned = null, fadeT = 1, fadeTarget = 1, bloomKick = 0, scaleKick = 0;
+  const col = new THREE.Color(active.color), colTarget = new THREE.Color(active.color);
 
-  let rotY = 0, rotX = 0.35, velY = 0.0016, drag = null;
-  let collapseT = 0, collapseTarget = 0, burst = 0, shockT = 1;
-  const col = new THREE.Color('#5ee6f0'), colTarget = new THREE.Color('#5ee6f0');
-
-  $('core').addEventListener('pointerdown', e => { drag = { x:e.clientX, y:e.clientY, moved:0 }; });
-  window.addEventListener('pointermove', e => { if (!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.moved+=Math.abs(dx)+Math.abs(dy); rotY += dx*0.006; rotX = clamp(rotX+dy*0.004,-1.2,1.2); velY = dx*0.0006; drag.x=e.clientX; drag.y=e.clientY; });
-  window.addEventListener('pointerup', () => { if (drag && drag.moved > 8) $('core').dataset.dragged = '1'; drag = null; setTimeout(()=>delete $('core').dataset.dragged, 50); });
-
-  function resize(){
-    const r = canvas.getBoundingClientRect(); const s = Math.max(10, r.width);
-    renderer.setSize(s, s, false); camera.aspect = 1; camera.updateProjectionMatrix();
-  }
+  function resize(){ const r = canvas.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(canvas); resize();
 
+  // taps: small orb = switch agent, anywhere else = talk
+  $('core').addEventListener('click', e => {
+    const r = canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 34;
+    orbiters.forEach(o => { const d = Math.hypot(o.scr.x - x, o.scr.y - y); if (d < bd){ bd = d; best = o; } });
+    primeMic();
+    if (best) switchTo(best.agent.key, '', true);
+    else if (!conv && !connecting && !switching) connect();
+  });
+
   return {
-    setColor(hex){ colTarget.set(hex); },
-    collapse(){ collapseTarget = 1; },
-    burst(){ collapseTarget = 0; collapseT = 0; burst = 1; shockT = 0; },
+    summon(next){
+      return new Promise(res => {
+        summoned = orbiters.find(o => o.agent === next) || null;
+        fadeTarget = 0; colTarget.set(next.color);
+        setTimeout(res, 700);
+      });
+    },
+    ignite(){
+      summoned = null; buildOrbiters();
+      fadeTarget = 1; fadeT = 0.15; bloomKick = 1; scaleKick = 1;
+    },
     frame(t, amp){
-      U.uTime.value = t;
-      U.uAmp.value = lerp(U.uAmp.value, amp, 0.18);
-      collapseT = lerp(collapseT, collapseTarget, 0.14);
-      U.uCollapse.value = collapseT;
-      burst *= 0.93; U.uBurst.value = burst > 0.001 ? easeOutBack(1-burst) * burst : 0;
-      U.uScale.value = 1 + Math.sin(t*0.6)*0.012;
-      col.lerp(colTarget, 0.06); U.uColor.value.copy(col); lmat.color.copy(col); glow.material.color.copy(col);
-      lmat.opacity = 0.10 + U.uAmp.value*0.18;
-      glow.material.opacity = 0.32 + U.uAmp.value*0.5 + burst*0.6 + collapseT*0.5;
-      const gs = 2.4 + U.uAmp.value*0.9 + burst*1.6 - collapseT*1.2; glow.scale.set(gs,gs,1);
-      shockT = Math.min(1, shockT + 0.018); const se = 1 - Math.pow(1-shockT, 3);
-      shock.scale.setScalar(0.2 + se*3.2); shock.material.opacity = (1-shockT)*0.9; shock.material.color.copy(col).lerp(new THREE.Color('#ffffff'), 0.5);
-      if (!drag){ rotY += velY; velY = lerp(velY, 0.0016 + U.uAmp.value*0.006, 0.02); }
-      root.rotation.set(rotX, rotY, 0);
+      U.uTime.value = t; U.uAmp.value = lerp(U.uAmp.value, amp, 0.15);
+      fadeT = lerp(fadeT, fadeTarget, 0.08); U.uFade.value = fadeT;
+      bloomKick *= 0.95; scaleKick *= 0.93;
+      const breathe = 1 + Math.sin(t*0.9)*0.018;
+      U.uScale.value = breathe * (0.35 + 0.65*fadeT) * (1 + U.uAmp.value*0.08 + (scaleKick>0.01 ? Math.sin((1-scaleKick)*Math.PI)*0.25 : 0));
+      col.lerp(colTarget, 0.07); U.uColor.value.copy(col); bloom.material.color.copy(col);
+      bloom.material.opacity = (0.5 + U.uAmp.value*0.35) * fadeT + bloomKick*0.9;
+      const bs = 5.2 + U.uAmp.value*1.4 + bloomKick*3.5; bloom.scale.set(bs,bs,1);
+      core.material.opacity = (0.35 + U.uAmp.value*0.45) * fadeT + bloomKick*0.6;
+      const cs = 1.1 + U.uAmp.value*0.6; core.scale.set(cs,cs,1);
+      shell.rotation.y = t*0.12; shell.rotation.x = Math.sin(t*0.2)*0.2;
+
+      const rect = canvas.getBoundingClientRect();
+      orbiters.forEach(o => {
+        if (o === summoned){ o.pull = Math.min(1, o.pull + 0.045); }
+        const pos = tt => { const a = o.phase + tt*o.speed; return new THREE.Vector3(Math.cos(a)*o.r, 0, Math.sin(a)*o.r).applyEuler(o.tilt).multiplyScalar(1 - o.pull*o.pull); };
+        v.copy(pos(t));
+        o.head.position.copy(v);
+        const s = 1 + o.pull*3.2 + Math.sin(t*3 + o.phase)*0.08; o.glow.scale.set(.42*s,.42*s,1);
+        const hidden = v.z < -0.15 && Math.hypot(v.x, v.y) < 1.0 && !o.pull; o.glow.material.opacity = hidden ? .25 : .9; o.head.children[1].material.opacity = hidden ? .3 : .95;
+        const c = new THREE.Color(o.agent.color);
+        for (let k=0;k<TRAIL;k++){ const p = pos(t - k*0.045); o.tp.set([p.x,p.y,p.z], k*3); const f = Math.pow(1-k/TRAIL, 1.6)*0.85; o.tc.set([c.r*f,c.g*f,c.b*f], k*3); }
+        o.trail.geometry.attributes.position.needsUpdate = true; o.trail.geometry.attributes.color.needsUpdate = true;
+        const pr = v.clone().project(camera); o.scr.x = (pr.x*.5+.5)*rect.width; o.scr.y = (-pr.y*.5+.5)*rect.height;
+        o.head.renderOrder = pr.z;
+      });
       renderer.render(scene, camera);
-    }
-  };
-})();
-$('core').addEventListener('click', e => { if ($('core').dataset.dragged) e.stopImmediatePropagation(); }, true);
-
-/* ---------- COMPASS RING (2D overlay) ---------- */
-const ring = (() => {
-  const cv = $('ring'), ctx = cv.getContext('2d'); let S = 0;
-  function resize(){ const r=cv.getBoundingClientRect(); S=r.width; cv.width=S*DPR; cv.height=S*DPR; }
-  new ResizeObserver(resize).observe(cv); resize();
-  return (t, amp, color) => {
-    if (!S) return;
-    ctx.setTransform(DPR,0,0,DPR,0,0); ctx.clearRect(0,0,S,S);
-    const c = S/2, R = S*0.47;
-    ctx.strokeStyle = hexA(color,.22); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(c,c,R,0,Math.PI*2); ctx.stroke();
-    // rotating degree ticks
-    const rot = t*0.04;
-    ctx.save(); ctx.translate(c,c); ctx.rotate(rot);
-    for (let d=0; d<360; d+=3){
-      const a = d*Math.PI/180, major = d%30===0, mid = d%15===0;
-      const l = major ? 12 : mid ? 7 : 3.5;
-      ctx.strokeStyle = hexA(color, major ? .65 : .28);
-      ctx.beginPath(); ctx.moveTo(Math.cos(a)*(R-1), Math.sin(a)*(R-1)); ctx.lineTo(Math.cos(a)*(R-1-l), Math.sin(a)*(R-1-l)); ctx.stroke();
-      if (major){
-        ctx.save(); ctx.rotate(a + Math.PI/2); ctx.fillStyle = hexA('#bfe9ee', .55);
-        ctx.font = `${Math.max(8,S*0.016)}px JetBrains Mono, monospace`; ctx.textAlign='center';
-        ctx.fillText(String(d).padStart(3,'0'), 0, -(R-1-l-S*0.028)); ctx.restore();
-      }
-    }
-    ctx.restore();
-    // inner arcs reacting to voice
-    const r2 = R*0.86;
-    ctx.lineWidth = 2; ctx.strokeStyle = hexA(color,.55 + amp*.4);
-    for (let k=0;k<3;k++){
-      const s = -t*0.3 + k*2.1, len = 0.25 + amp*0.9 + 0.12*Math.sin(t+k);
-      ctx.beginPath(); ctx.arc(c,c,r2,s,s+len); ctx.stroke();
-    }
-    ctx.lineWidth = 1; ctx.setLineDash([2,6]); ctx.strokeStyle = hexA(color,.25);
-    ctx.beginPath(); ctx.arc(c,c,R*0.93,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
-    // fixed markers: top (amber), left & right
-    ctx.fillStyle = '#ffb347';
-    tri(ctx, c, c-R-10, 7, Math.PI);
-    ctx.fillStyle = hexA('#d9f3f6',.7);
-    tri(ctx, c-R-10, c, 6, -Math.PI/2); tri(ctx, c+R+10, c, 6, Math.PI/2);
-    // side brackets
-    ctx.strokeStyle = hexA(color,.5);
-    [[-1],[1]].forEach(([s]) => { ctx.beginPath(); ctx.arc(c,c,R+18, s>0?-0.35:Math.PI-0.35, s>0?0.35:Math.PI+0.35); ctx.stroke(); });
-  };
-})();
-function tri(ctx,x,y,s,rot){ ctx.save(); ctx.translate(x,y); ctx.rotate(rot); ctx.beginPath(); ctx.moveTo(0,-s); ctx.lineTo(s*.8,s*.6); ctx.lineTo(-s*.8,s*.6); ctx.closePath(); ctx.fill(); ctx.restore(); }
-
-/* ---------- VOICE LINE waveform ---------- */
-const wave = (() => {
-  const cv = $('wave'), ctx = cv.getContext('2d'); let W=0,H=60;
-  function resize(){ W = cv.getBoundingClientRect().width; cv.width = W*DPR; cv.height = H*DPR; }
-  new ResizeObserver(resize).observe(cv); resize();
-  return (t, color) => {
-    ctx.setTransform(DPR,0,0,DPR,0,0); ctx.clearRect(0,0,W,H);
-    let data = null;
-    try { if (conv) data = mode === 'speaking' ? conv.getOutputByteFrequencyData() : conv.getInputByteFrequencyData(); } catch(e){}
-    const bars = Math.floor(W/4);
-    for (let i=0;i<bars;i++){
-      let v = data && data.length ? data[Math.floor(i/bars*data.length*0.7)]/255 : 0;
-      if (!conv) v = 0.04 + 0.03*Math.sin(t*2 + i*0.3);
-      const h = Math.max(1, v*H*0.9);
-      ctx.fillStyle = i%7===0 ? hexA('#ff9f3a',.8) : hexA(color, .35 + v*.65);
-      ctx.fillRect(i*4, H/2-h/2, 2, h);
     }
   };
 })();
@@ -379,13 +300,7 @@ function loop(){
   const t = (performance.now()-t0)/1000;
   if (conv){ try { inVol = conv.getInputVolume() || 0; outVol = conv.getOutputVolume() || 0; } catch(e){ inVol=outVol=0; } }
   else { inVol = lerp(inVol,0,.1); outVol = lerp(outVol,0,.1); }
-  const amp = clamp(Math.max(outVol*1.6, inVol*1.2), 0, 1);
-  core.frame(t, amp);
-  ring(t, amp, active.color);
-  wave(t, active.color);
-  $('barFill').style.width = (amp*100).toFixed(0) + '%';
-  $('inLvl').textContent = String(Math.round(inVol*99)).padStart(2,'0');
-  $('outLvl').textContent = String(Math.round(outVol*99)).padStart(2,'0');
+  orb.frame(t, clamp(Math.max(outVol*1.7, inVol*1.1), 0, 1));
   if (viz.on) viz.frame(t);
   requestAnimationFrame(loop);
 }
@@ -528,9 +443,10 @@ function easeOutBack(x){ const c1=1.70158, c3=c1+1; return 1 + c3*Math.pow(x-1,3
 function hexA(hex,a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; }
 var _rt; function radialTex(){ if (_rt) return _rt; const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d'); const gr=g.createRadialGradient(64,64,0,64,64,64); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.2,'rgba(255,255,255,.55)'); gr.addColorStop(.5,'rgba(255,255,255,.12)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128); _rt=new THREE.CanvasTexture(c); return _rt; }
 
+
 /* ---------- boot ---------- */
-setTheme(active); setState('TAP THE CORE TO TALK','IDLE');
-core.burst();
+setTheme(active); setState('READY');
+orb.ignite(active);
 requestAnimationFrame(loop);
-window.MB = { showVisual, switchTo }; // handy for testing
+window.MB = { showVisual, switchTo };
 if (location.hash === '#demo') setTimeout(() => showVisual({ title:'Robot arm', image_query:'Industrial robot', parts:['Gripper','Wrist servo','Forearm','Elbow joint','Shoulder motor','Base'], stats:['6 AXES','PAYLOAD 5 KG','REACH 850 MM'] }), 300);
