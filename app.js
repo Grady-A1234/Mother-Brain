@@ -24,8 +24,6 @@ let conv = null, connecting = false, switching = false, mode = 'listening';
 let inVol = 0, outVol = 0;
 
 /* ---------- CLOCK ---------- */
-function tick(){ const d = new Date(); $('hh').textContent = String(d.getHours()).padStart(2,'0'); $('mm').textContent = String(d.getMinutes()).padStart(2,'0'); }
-setInterval(tick, 5000); tick();
 
 /* ---------- UI STATE ---------- */
 function setTheme(a){
@@ -109,11 +107,11 @@ async function switchTo(k, ctx, autoConnect){
   switching = true; setState('BRINGING IN ' + next.name);
   const from = active; const wasLive = !!conv || autoConnect;
   if (conv) disconnect();
-  await orb.summon(next);                     // small orb flies in, main orb dissolves
+  await orb.transition(from, next);           // small orb flies in, old orb shrinks out to orbit
   active = next; setTheme(next);
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
   const af = $('agentFlash'); af.classList.remove('go'); void af.offsetWidth; af.classList.add('go');
-  orb.ignite(next);                           // new orb blooms and glows
+  orb.bloom();
   if (navigator.vibrate) navigator.vibrate([16,40,16]);
   await sleep(900);
   switching = false; setState('READY');
@@ -186,14 +184,15 @@ const orb = (() => {
         gl_FragColor = vec4(col, a);
       }`
   }));
-  scene.add(shell);
+  const mainG = new THREE.Group(); scene.add(mainG);
+  mainG.add(shell);
 
   // 2. hot inner core
   const core = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:.55, blending:THREE.AdditiveBlending, depthWrite:false }));
-  core.scale.set(1.3,1.3,1); scene.add(core);
+  core.scale.set(1.3,1.3,1); mainG.add(core);
   // 3. wide soft bloom
   const bloom = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:active.color, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false }));
-  bloom.scale.set(4.6,4.6,1); scene.add(bloom);
+  bloom.scale.set(4.6,4.6,1); mainG.add(bloom);
 
   // 4. drifting dust inside the orb
   const DN = 700, dp = new Float32Array(DN*3), ds = new Float32Array(DN);
@@ -208,34 +207,48 @@ const orb = (() => {
     fragmentShader:`uniform vec3 uColor; uniform float uFade; varying float vA;
       void main(){ float d = length(gl_PointCoord-0.5); float a = smoothstep(0.5,0.0,d); gl_FragColor = vec4(mix(uColor,vec3(1.0),0.5), a*vA*0.45*uFade); }`
   }));
-  scene.add(dust);
+  mainG.add(dust);
 
-  // 5. small agent orbs in orbit, with fading light trails
+  // 5. small agent orbs in orbit, with fading light trails. Each agent keeps
+  //    its own orbit, so a switch only swaps two orbs and nothing else jumps.
   const TRAIL = 40;
+  const orbitOf = {};
+  AGENTS.forEach((a, i) => {
+    orbitOf[a.key] = { r: 1.65 + (i % 3) * 0.28, tilt: new THREE.Euler((Math.random()-.5)*1.3, (Math.random()-.5)*1.3, (i/AGENTS.length)*Math.PI),
+                       speed: (0.22 + Math.random()*0.18) * (i%2 ? 1 : -1), phase: i/AGENTS.length*Math.PI*2 };
+  });
+  const orbitPos = (key, tt, out = new THREE.Vector3()) => { const o = orbitOf[key]; const a = o.phase + tt*o.speed; return out.set(Math.cos(a)*o.r, 0, Math.sin(a)*o.r).applyEuler(o.tilt); };
+
   let orbiters = [];
-  function buildOrbiters(){
-    orbiters.forEach(o => { scene.remove(o.group); });
-    orbiters = AGENTS.filter(a => a !== active).map((a, i, arr) => {
-      const group = new THREE.Group();
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:a.color, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false }));
-      glow.scale.set(.42,.42,1);
-      const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:.95, blending:THREE.AdditiveBlending, depthWrite:false }));
-      dot.scale.set(.12,.12,1);
+  function makeHead(color){
+    const head = new THREE.Group();
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false }));
+    glow.scale.set(.42,.42,1);
+    const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:.95, blending:THREE.AdditiveBlending, depthWrite:false }));
+    dot.scale.set(.12,.12,1);
+    head.add(glow, dot); return { head, glow, dot };
+  }
+  function buildOrbiters(exclude){
+    orbiters.forEach(o => scene.remove(o.group));
+    orbiters = AGENTS.filter(a => !exclude.includes(a)).map(a => {
+      const group = new THREE.Group(); const { head, glow, dot } = makeHead(a.color);
       const tp = new Float32Array(TRAIL*3), tc = new Float32Array(TRAIL*3);
       const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp,3)); tg.setAttribute('color', new THREE.BufferAttribute(tc,3));
       const trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors:true, transparent:true, opacity:.7, blending:THREE.AdditiveBlending, depthWrite:false }));
-      scene.add(trail);
-      const head = new THREE.Group(); head.add(glow, dot); group.add(head); group.add(trail); scene.add(group);
-      const r = 1.65 + (i % 3) * 0.28 + Math.random()*0.1;
-      const tilt = new THREE.Euler((Math.random()-.5)*1.3, (Math.random()-.5)*1.3, (i/arr.length)*Math.PI);
-      return { agent:a, group, head, glow, trail, tp, tc, r, tilt, speed:(0.22 + Math.random()*0.18) * (i%2 ? 1 : -1), phase:i/arr.length*Math.PI*2, hist:[], scr:{x:0,y:0}, pull:0 };
+      group.add(head, trail); scene.add(group);
+      return { agent:a, group, head, glow, dot, trail, tp, tc, scr:{x:0,y:0}, born:-1 };
     });
   }
-  buildOrbiters();
+  buildOrbiters([active]);
 
-  const v = new THREE.Vector3(), q = new THREE.Quaternion();
-  let summoned = null, fadeT = 1, fadeTarget = 1, bloomKick = 0, scaleKick = 0;
+  // the old main orb, shrinking out to its new orbit during a switch
+  const ghost = makeHead('#ffffff'); ghost.head.visible = false; scene.add(ghost.head);
+
+  const v = new THREE.Vector3(), from = new THREE.Vector3(), ctrl = new THREE.Vector3(), tmp = new THREE.Vector3();
+  let tr = null, now = 0, bloomKick = 0;
   const col = new THREE.Color(active.color), colTarget = new THREE.Color(active.color);
+  const easeIO = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x+2, 3)/2;
+  const D = 1.35;
 
   function resize(){ const r = canvas.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(canvas); resize();
@@ -243,7 +256,7 @@ const orb = (() => {
   // taps: small orb = switch agent, anywhere else = talk
   $('core').addEventListener('click', e => {
     const r = canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
-    let best = null, bd = 34;
+    let best = null, bd = 36;
     orbiters.forEach(o => { const d = Math.hypot(o.scr.x - x, o.scr.y - y); if (d < bd){ bd = d; best = o; } });
     primeMic();
     if (best) switchTo(best.agent.key, '', true);
@@ -251,43 +264,62 @@ const orb = (() => {
   });
 
   return {
-    summon(next){
+    transition(old, next){
       return new Promise(res => {
-        summoned = orbiters.find(o => o.agent === next) || null;
-        fadeTarget = 0; colTarget.set(next.color);
-        setTimeout(res, 700);
+        orbitPos(next.key, now, from);                       // where the small orb is right now
+        const tmpO = orbitOf[old.key]; orbitOf[old.key] = orbitOf[next.key]; orbitOf[next.key] = tmpO; // old takes its slot
+        ctrl.copy(from).multiplyScalar(0.55).add(tmp.set(0, 0.2, 0.9)); // swing toward the viewer
+        buildOrbiters([old, next]);
+        ghost.glow.material.color.set(old.color); ghost.head.visible = true;
+        col.set(next.color); colTarget.set(next.color);
+        tr = { t0: now, old, next, res };
       });
     },
-    ignite(){
-      summoned = null; buildOrbiters();
-      fadeTarget = 1; fadeT = 0.15; bloomKick = 1; scaleKick = 1;
-    },
+    bloom(){ bloomKick = 1; },
     frame(t, amp){
+      now = t;
       U.uTime.value = t; U.uAmp.value = lerp(U.uAmp.value, amp, 0.15);
-      fadeT = lerp(fadeT, fadeTarget, 0.08); U.uFade.value = fadeT;
-      bloomKick *= 0.95; scaleKick *= 0.93;
+      bloomKick *= 0.95;
       const breathe = 1 + Math.sin(t*0.9)*0.018;
-      U.uScale.value = breathe * (0.35 + 0.65*fadeT) * (1 + U.uAmp.value*0.08 + (scaleKick>0.01 ? Math.sin((1-scaleKick)*Math.PI)*0.25 : 0));
+
+      if (tr){
+        const p = clamp((t - tr.t0) / D, 0, 1), e = easeIO(p);
+        // incoming orb: curved flight from its orbit to the center, growing as it comes
+        const a = 1 - e; mainG.position.set(
+          a*a*from.x + 2*a*e*ctrl.x, a*a*from.y + 2*a*e*ctrl.y, a*a*from.z + 2*a*e*ctrl.z);
+        const grow = (0.12 + 0.88*easeIO(p)) * (1 + 0.1*Math.sin(Math.PI*clamp((p-0.6)/0.4,0,1)));
+        mainG.scale.setScalar(Math.max(0.05, grow));
+        U.uFade.value = 0.55 + 0.45*e;
+        // outgoing orb: big soft glow that shrinks out to its new orbit
+        const g = easeIO(clamp(p*1.15, 0, 1));
+        orbitPos(tr.old.key, t, tmp); ghost.head.position.copy(tmp).multiplyScalar(g);
+        const gs = lerp(2.6, 0.42, g); ghost.glow.scale.set(gs, gs, 1); ghost.dot.scale.set(lerp(.9,.12,g), lerp(.9,.12,g), 1);
+        ghost.glow.material.opacity = lerp(.55, .9, g);
+        if (p >= 1){
+          const done = tr; tr = null; ghost.head.visible = false; mainG.position.set(0,0,0); mainG.scale.setScalar(1); U.uFade.value = 1;
+          buildOrbiters([done.next]); orbiters.forEach(o => { if (o.agent === done.old) o.born = t; });
+          done.res();
+        }
+      }
+      U.uScale.value = breathe * (1 + U.uAmp.value*0.08 + bloomKick*0.12);
       col.lerp(colTarget, 0.07); U.uColor.value.copy(col); bloom.material.color.copy(col);
-      bloom.material.opacity = (0.5 + U.uAmp.value*0.35) * fadeT + bloomKick*0.9;
-      const bs = 5.2 + U.uAmp.value*1.4 + bloomKick*3.5; bloom.scale.set(bs,bs,1);
-      core.material.opacity = (0.35 + U.uAmp.value*0.45) * fadeT + bloomKick*0.6;
-      const cs = 1.1 + U.uAmp.value*0.6; core.scale.set(cs,cs,1);
+      bloom.material.opacity = (0.5 + U.uAmp.value*0.35) + bloomKick*0.35;
+      const bs = 3.9 + U.uAmp.value*0.9 + bloomKick*0.7; bloom.scale.set(bs,bs,1);
+      core.material.opacity = (0.35 + U.uAmp.value*0.45) + bloomKick*0.6;
+      const cs = 1.1 + U.uAmp.value*0.6 + bloomKick*0.8; core.scale.set(cs,cs,1);
       shell.rotation.y = t*0.12; shell.rotation.x = Math.sin(t*0.2)*0.2;
 
       const rect = canvas.getBoundingClientRect();
       orbiters.forEach(o => {
-        if (o === summoned){ o.pull = Math.min(1, o.pull + 0.045); }
-        const pos = tt => { const a = o.phase + tt*o.speed; return new THREE.Vector3(Math.cos(a)*o.r, 0, Math.sin(a)*o.r).applyEuler(o.tilt).multiplyScalar(1 - o.pull*o.pull); };
-        v.copy(pos(t));
-        o.head.position.copy(v);
-        const s = 1 + o.pull*3.2 + Math.sin(t*3 + o.phase)*0.08; o.glow.scale.set(.42*s,.42*s,1);
-        const hidden = v.z < -0.15 && Math.hypot(v.x, v.y) < 1.0 && !o.pull; o.glow.material.opacity = hidden ? .25 : .9; o.head.children[1].material.opacity = hidden ? .3 : .95;
+        orbitPos(o.agent.key, t, v); o.head.position.copy(v);
+        const s = 1 + Math.sin(t*3 + o.agent.key.length)*0.08; o.glow.scale.set(.42*s,.42*s,1);
+        const hidden = v.z < -0.15 && Math.hypot(v.x, v.y) < 1.0;
+        o.glow.material.opacity = hidden ? .25 : .9; o.dot.material.opacity = hidden ? .3 : .95;
         const c = new THREE.Color(o.agent.color);
-        for (let k=0;k<TRAIL;k++){ const p = pos(t - k*0.045); o.tp.set([p.x,p.y,p.z], k*3); const f = Math.pow(1-k/TRAIL, 1.6)*0.85; o.tc.set([c.r*f,c.g*f,c.b*f], k*3); }
+        const trailLen = o.born < 0 ? TRAIL : Math.min(TRAIL, Math.floor((t - o.born) / 0.045));   // a fresh orb grows its trail
+        for (let k=0;k<TRAIL;k++){ orbitPos(o.agent.key, t - Math.min(k, trailLen)*0.045, tmp); o.tp.set([tmp.x,tmp.y,tmp.z], k*3); const f = k <= trailLen ? Math.pow(1-k/TRAIL, 1.6)*0.85 : 0; o.tc.set([c.r*f,c.g*f,c.b*f], k*3); }
         o.trail.geometry.attributes.position.needsUpdate = true; o.trail.geometry.attributes.color.needsUpdate = true;
         const pr = v.clone().project(camera); o.scr.x = (pr.x*.5+.5)*rect.width; o.scr.y = (-pr.y*.5+.5)*rect.height;
-        o.head.renderOrder = pr.z;
       });
       renderer.render(scene, camera);
     }
@@ -446,7 +478,8 @@ var _rt; function radialTex(){ if (_rt) return _rt; const c=document.createEleme
 
 /* ---------- boot ---------- */
 setTheme(active); setState('READY');
-orb.ignite(active);
+orb.bloom();
 requestAnimationFrame(loop);
 window.MB = { showVisual, switchTo };
+if (location.hash === '#switch') setTimeout(() => switchTo('soccer','',false), 400);
 if (location.hash === '#demo') setTimeout(() => showVisual({ title:'Robot arm', image_query:'Industrial robot', parts:['Gripper','Wrist servo','Forearm','Elbow joint','Shoulder motor','Base'], stats:['6 AXES','PAYLOAD 5 KG','REACH 850 MM'] }), 300);
