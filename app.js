@@ -70,6 +70,7 @@ async function connect(handoff){
       clientTools: {
         switch_agent: async ({ agent: k, context }) => { queueSwitch(k, context || ''); return 'Switching now.'; },
         show_visual: async (p) => { showVisual(p); return 'Shown on screen.'; },
+        open_on_phone: async (p) => { offerOpen(p); return 'Button is on screen; Grady taps it to open.'; },
       },
       onDisconnect: () => { if (conv === c){ conv = null; setState('READY'); } },
       onError: (m) => { toast(String(m||'VOICE ERROR').toUpperCase().slice(0,80)); },
@@ -119,6 +120,28 @@ async function switchTo(k, ctx, autoConnect){
     const note = `Handoff inside the Mother Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Pick up right away in one or two sentences.';
     connect(note);
   }
+}
+
+/* ---------- OPEN THINGS ON THE PHONE ---------- */
+// iOS only opens other apps from a real tap, so the agent puts up a button.
+function offerOpen(p){
+  const q = String((p && p.query) || '').trim(); if (!q) return;
+  const t = (p && p.target) || 'google';
+  const enc = encodeURIComponent(q);
+  const url = t === 'youtube' ? 'https://www.youtube.com/results?search_query=' + enc
+            : t === 'maps'    ? 'https://maps.apple.com/?q=' + enc
+            : t === 'spotify' ? 'https://open.spotify.com/search/' + enc
+            : t === 'link'    ? (/^https:\/\//i.test(q) ? q : 'https://www.google.com/search?q=' + enc)
+            : 'https://www.google.com/search?q=' + enc;
+  const box = $('open'); box.innerHTML = '';
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'open-btn';
+  const k = document.createElement('span'); k.className = 'k'; k.textContent = ({youtube:'YOUTUBE',maps:'MAPS',spotify:'SPOTIFY',google:'SEARCH',link:'OPEN LINK'})[t] || 'OPEN';
+  const l = document.createElement('span'); l.className = 'l'; l.textContent = String((p && p.label) || q).slice(0, 40);
+  a.append(k, l);
+  const x = document.createElement('button'); x.className = 'open-x'; x.textContent = '✕'; x.onclick = () => box.classList.remove('on');
+  a.onclick = () => setTimeout(() => box.classList.remove('on'), 400);
+  box.append(a, x); box.classList.add('on');
+  clearTimeout(offerOpen._t); offerOpen._t = setTimeout(() => box.classList.remove('on'), 60000);
 }
 
 /* ---------- THE ORB ---------- */
