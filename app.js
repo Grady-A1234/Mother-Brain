@@ -68,13 +68,13 @@ async function connect(handoff){
     const c = await window.ElevenLabsClient.Conversation.startSession({
       agentId: agent.id,
       clientTools: {
-        switch_agent: async ({ agent: k, context }) => { queueSwitch(k, context || ''); return 'Switching now.'; },
+        switch_agent: async ({ agent: k, context }) => { setTimeout(() => switchTo(k, context || '', true), 250); return 'Switching now. Say one short line like "bringing them in" and stop.'; },
         show_visual: async (p) => { showVisual(p); return 'Shown on screen.'; },
-        open_on_phone: async (p) => { offerOpen(p); return 'Button is on screen; Grady taps it to open.'; },
+        open_on_phone: async (p) => { offerOpen(p); return 'Button is on screen; the user taps it to open.'; },
       },
       onDisconnect: () => { if (conv === c){ conv = null; setState('READY'); } },
       onError: (m) => { toast(String(m||'VOICE ERROR').toUpperCase().slice(0,80)); },
-      onModeChange: ({ mode: m }) => { mode = m; setState(m === 'speaking' ? 'SPEAKING' : 'LISTENING'); },
+      onModeChange: ({ mode: m }) => { if (conv === c || !conv) mode = m; if (!switching) setState(m === 'speaking' ? 'SPEAKING' : 'LISTENING'); },
       onMessage: ({ message, source, role }) => { const me = (role || source) === 'user'; addLine(me ? 'YOU' : agent.code, message, me); },
     });
     conv = c; connecting = false;
@@ -94,30 +94,30 @@ async function disconnect(){
 }
 $('engage').onclick = () => { if (conv) disconnect(); else { primeMic(); connect(); } };
 
-let pendingSwitch = null;
-function queueSwitch(k, ctx){ pendingSwitch = { k, ctx, at: performance.now() }; }
-// let the current agent finish its "bringing in X" line first
-setInterval(() => {
-  if (!pendingSwitch || switching) return;
-  const waited = performance.now() - pendingSwitch.at;
-  if ((mode !== 'speaking' && waited > 700) || waited > 4500){ const { k, ctx } = pendingSwitch; pendingSwitch = null; switchTo(k, ctx, true); }
-}, 150);
-
 async function switchTo(k, ctx, autoConnect){
   const next = byKey(k); if (switching || next === active) return;
   switching = true; setState('BRINGING IN ' + next.name);
   const from = active; const wasLive = !!conv || autoConnect;
-  if (conv) disconnect();
-  await orb.transition(from, next);           // small orb flies in, old orb shrinks out to orbit
+  // the old agent keeps talking while the orbs trade places
+  await orb.transition(from, next);
   active = next; setTheme(next);
+  if (conv){
+    const t0 = performance.now(); let quietSince = 0;
+    while (performance.now() - t0 < 6000){
+      if (mode !== 'speaking'){ if (!quietSince) quietSince = performance.now(); else if (performance.now() - quietSince > 450) break; }
+      else quietSince = 0;
+      await sleep(100);
+    }
+    await disconnect();
+  }
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
   const af = $('agentFlash'); af.classList.remove('go'); void af.offsetWidth; af.classList.add('go');
   orb.bloom();
   if (navigator.vibrate) navigator.vibrate([16,40,16]);
-  await sleep(900);
+  await sleep(350);
   switching = false; setState('READY');
   if (wasLive){
-    const note = `Handoff inside the Mother Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Pick up right away in one or two sentences.';
+    const note = `Handoff inside the Mother Brain app: the user was just talking with ${from.name.toLowerCase()} and switched to you.` + (ctx ? ` They want: ${ctx}` : '') + ' Background only. After your greeting, stop and wait for the user to talk. Do not list tasks or ask a big question.';
     connect(note);
   }
 }
@@ -130,12 +130,15 @@ function offerOpen(p){
   const enc = encodeURIComponent(q);
   const url = t === 'youtube' ? 'https://www.youtube.com/results?search_query=' + enc
             : t === 'maps'    ? 'https://maps.apple.com/?q=' + enc
-            : t === 'spotify' ? 'https://open.spotify.com/search/' + enc
+            : (t === 'amazon_music' || t === 'spotify') ? 'https://music.amazon.com/search/' + enc
+            : t === 'tiktok'    ? 'https://www.tiktok.com/search?q=' + enc
+            : t === 'instagram' ? 'https://www.instagram.com/explore/search/keyword/?q=' + enc
+            : t === 'snapchat'  ? 'https://www.snapchat.com/'
             : t === 'link'    ? (/^https:\/\//i.test(q) ? q : 'https://www.google.com/search?q=' + enc)
             : 'https://www.google.com/search?q=' + enc;
   const box = $('open'); box.innerHTML = '';
   const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'open-btn';
-  const k = document.createElement('span'); k.className = 'k'; k.textContent = ({youtube:'YOUTUBE',maps:'MAPS',spotify:'SPOTIFY',google:'SEARCH',link:'OPEN LINK'})[t] || 'OPEN';
+  const k = document.createElement('span'); k.className = 'k'; k.textContent = ({youtube:'YOUTUBE',maps:'MAPS',amazon_music:'AMAZON MUSIC',spotify:'AMAZON MUSIC',tiktok:'TIKTOK',instagram:'INSTAGRAM',snapchat:'SNAPCHAT',google:'SEARCH',link:'OPEN LINK'})[t] || 'OPEN';
   const l = document.createElement('span'); l.className = 'l'; l.textContent = String((p && p.label) || q).slice(0, 40);
   a.append(k, l);
   const x = document.createElement('button'); x.className = 'open-x'; x.textContent = '✕'; x.onclick = () => box.classList.remove('on');
@@ -271,7 +274,9 @@ const orb = (() => {
   let tr = null, now = 0, bloomKick = 0;
   const col = new THREE.Color(active.color), colTarget = new THREE.Color(active.color);
   const easeIO = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x+2, 3)/2;
-  const D = 1.35;
+  const D = 1.9;
+  const smooth = x => x*x*x*(x*(x*6-15)+10);
+  const cFrom = new THREE.Color(), cTo = new THREE.Color();
 
   function resize(){ const r = canvas.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(canvas); resize();
@@ -294,7 +299,7 @@ const orb = (() => {
         ctrl.copy(from).multiplyScalar(0.55).add(tmp.set(0, 0.2, 0.9)); // swing toward the viewer
         buildOrbiters([old, next]);
         ghost.glow.material.color.set(old.color); ghost.head.visible = true;
-        col.set(next.color); colTarget.set(next.color);
+        cFrom.copy(col); cTo.set(next.color); colTarget.set(next.color);
         tr = { t0: now, old, next, res };
       });
     },
@@ -306,17 +311,18 @@ const orb = (() => {
       const breathe = 1 + Math.sin(t*0.9)*0.018;
 
       if (tr){
-        const p = clamp((t - tr.t0) / D, 0, 1), e = easeIO(p);
+        const p = clamp((t - tr.t0) / D, 0, 1), e = smooth(p);
         // incoming orb: curved flight from its orbit to the center, growing as it comes
         const a = 1 - e; mainG.position.set(
           a*a*from.x + 2*a*e*ctrl.x, a*a*from.y + 2*a*e*ctrl.y, a*a*from.z + 2*a*e*ctrl.z);
-        const grow = (0.12 + 0.88*easeIO(p)) * (1 + 0.1*Math.sin(Math.PI*clamp((p-0.6)/0.4,0,1)));
+        const grow = 0.12 + 0.88*smooth(clamp(p*1.08 - 0.04, 0, 1));
         mainG.scale.setScalar(Math.max(0.05, grow));
         U.uFade.value = 0.55 + 0.45*e;
+        col.copy(cFrom).lerp(cTo, smooth(clamp((p-0.15)/0.7,0,1)));
         // outgoing orb: big soft glow that shrinks out to its new orbit
-        const g = easeIO(clamp(p*1.15, 0, 1));
+        const g = smooth(clamp(p*1.1, 0, 1));
         orbitPos(tr.old.key, t, tmp); ghost.head.position.copy(tmp).multiplyScalar(g);
-        const gs = lerp(2.6, 0.42, g); ghost.glow.scale.set(gs, gs, 1); ghost.dot.scale.set(lerp(.9,.12,g), lerp(.9,.12,g), 1);
+        const gs = lerp(2.6, 0.42, g) * (1 + amp*0.35*(1-g)); ghost.glow.scale.set(gs, gs, 1); ghost.dot.scale.set(lerp(.9,.12,g), lerp(.9,.12,g), 1);
         ghost.glow.material.opacity = lerp(.55, .9, g);
         if (p >= 1){
           const done = tr; tr = null; ghost.head.visible = false; mainG.position.set(0,0,0); mainG.scale.setScalar(1); U.uFade.value = 1;
@@ -325,7 +331,7 @@ const orb = (() => {
         }
       }
       U.uScale.value = breathe * (1 + U.uAmp.value*0.08 + bloomKick*0.12);
-      col.lerp(colTarget, 0.07); U.uColor.value.copy(col); bloom.material.color.copy(col);
+      if (!tr) col.lerp(colTarget, 0.07); U.uColor.value.copy(col); bloom.material.color.copy(col);
       bloom.material.opacity = (0.5 + U.uAmp.value*0.35) + bloomKick*0.35;
       const bs = 3.9 + U.uAmp.value*0.9 + bloomKick*0.7; bloom.scale.set(bs,bs,1);
       core.material.opacity = (0.35 + U.uAmp.value*0.45) + bloomKick*0.6;
