@@ -512,3 +512,5 @@ requestAnimationFrame(loop);
 window.MB = { showVisual, switchTo };
 if (location.hash === '#switch') setTimeout(() => switchTo('soccer','',false), 400);
 if (location.hash === '#demo') setTimeout(() => showVisual({ title:'Robot arm', image_query:'Industrial robot', parts:['Gripper','Wrist servo','Forearm','Elbow joint','Shoulder motor','Base'], stats:['6 AXES','PAYLOAD 5 KG','REACH 850 MM'] }), 300);
+// widget deep links: #agent=soccer brings that orb in on open
+{ const m = location.hash.match(/^#agent=(\w+)/); if (m && byKey(m[1]) !== active) setTimeout(() => switchTo(m[1], '', false), 500); }
