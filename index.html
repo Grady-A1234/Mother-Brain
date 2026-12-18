@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Mother Brain</title>
+<meta name="theme-color" content="#04080b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mother Brain">
+<meta name="robots" content="noindex, nofollow">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Chakra+Petch:wght@300;400;500&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg"></div>
+<div id="flash"></div>
+
+<main id="hud">
+  <!-- HEADER -->
+  <header class="top">
+    <div class="clock">
+      <div class="time"><span id="hh">00</span>:<span id="mm">00</span><span class="sec">:<span id="ss">00</span></span></div>
+      <div class="date" id="date">---</div>
+    </div>
+    <div class="status">
+      <span class="pill"><i class="dot" id="dCore"></i>CORE · <b id="sCore">IDLE</b></span>
+      <span class="pill"><i class="dot on"></i>LINK · <b>ONLINE</b></span>
+      <span class="pill"><i class="dot" id="dVox"></i>VOX · <b id="sVox">STANDBY</b></span>
+    </div>
+  </header>
+
+  <!-- LEFT COLUMN (desktop) / lower panels (mobile) -->
+  <section class="col left">
+    <div class="panel">
+      <h3>AGENT GRID <em id="gridMeta">09 ONLINE · 0 ACTIVE</em></h3>
+      <div id="grid" class="grid"></div>
+      <p class="hint">TAP AN AGENT TO BRING IT ONLINE · OR SAY "LET ME TALK TO …"</p>
+    </div>
+    <div class="panel">
+      <h3>VOICE LINE <em id="voxMeta">VOX.STANDBY</em></h3>
+      <canvas id="wave" height="60"></canvas>
+      <div class="kv"><span>INPUT</span><b id="inLvl">00</b><span>OUTPUT</span><b id="outLvl">00</b><span>SESSION</span><b id="sessT">00:00</b></div>
+    </div>
+  </section>
+
+  <!-- CORE -->
+  <section class="core-wrap">
+    <div id="core">
+      <canvas id="gl"></canvas>
+      <canvas id="ring"></canvas>
+      <div id="agentFlash"><div class="af-code" id="afCode">MB</div><div class="af-name" id="afName">MOTHER BRAIN</div></div>
+    </div>
+    <div class="identity">
+      <div class="tag"><i class="diamond"></i><span id="idTag">ACTIVE AGENT · 01 / 09</span></div>
+      <div class="name" id="idName">MOTHER BRAIN</div>
+      <div class="sub"><span id="idRole">COMMAND CORE</span><span class="sep"></span><span id="idState">TAP THE CORE TO TALK</span></div>
+      <div class="bar"><i id="barFill"></i></div>
+      <div class="caption" id="caption"></div>
+    </div>
+    <button id="engage" class="engage"><span class="ring"></span><span id="engageTxt">ENGAGE</span></button>
+  </section>
+
+  <!-- RIGHT COLUMN -->
+  <section class="col right">
+    <div class="panel">
+      <h3>SIGNAL SCAN <em>WEB · VISUALS</em></h3>
+      <ul id="scan" class="scan"><li class="muted">NO SIGNALS YET. ASK AN AGENT TO SHOW YOU SOMETHING.</li></ul>
+    </div>
+    <div class="panel">
+      <h3>TRANSCRIPT <em id="trMeta">0 LINES</em></h3>
+      <ul id="transcript" class="transcript"></ul>
+    </div>
+  </section>
+</main>
+
+<!-- VISUAL OVERLAY -->
+<div id="viz" aria-hidden="true">
+  <canvas id="vizGl"></canvas>
+  <div id="vizLabels"></div>
+  <div class="viz-top">
+    <div class="viz-title"><div class="t1">ANALYSING DATA</div><div class="t2" id="vizTitle">—</div></div>
+    <button id="vizClose" class="x">CLOSE ✕</button>
+  </div>
+  <div class="viz-card" id="vizCard">
+    <div class="img"><img id="vizImg" alt=""><div class="scanline"></div></div>
+    <div class="txt" id="vizTxt">ACQUIRING…</div>
+    <div class="src" id="vizSrc"></div>
+  </div>
+  <div class="viz-stats" id="vizStats"></div>
+  <div class="viz-ctrl">
+    <button id="vizToggle">ASSEMBLE</button>
+    <span>DRAG TO ROTATE</span>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="vendor/elevenlabs.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
